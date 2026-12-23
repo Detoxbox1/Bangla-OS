@@ -1,0 +1,64 @@
+name: Build BanglaOS ISO
+
+# Build the hybrid BIOS+UEFI ISO on a GitHub-hosted Ubuntu 24.04 runner
+# and attach it to a GitHub Release (~1.9 GB, within the 2 GiB limit).
+#
+# Two layouts supported:
+#   1. Normal repo: build-on-runner.sh etc. at the repo root.
+#   2. Phone upload: this workflow file + banglaos-github.zip at the
+#      repo root; the zip is unpacked first, then built.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create/update"
+        required: true
+        default: "v1.0.0"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-iso
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build ISO
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -e
+          if [ -f banglaos-github.zip ]; then
+            unzip -q banglaos-github.zip
+            cd banglaos-github
+          fi
+          chmod +x build-on-runner.sh
+          ./build-on-runner.sh
+          mkdir -p "$GITHUB_WORKSPACE/release-files"
+          iso=$(find . -path '*/output/banglaos-1.0-amd64.iso' | head -n1)
+          echo "Found ISO: $iso"
+          cp "$iso" "$GITHUB_WORKSPACE/release-files/"
+          cp "$iso.sha256" "$GITHUB_WORKSPACE/release-files/"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: BanglaOS ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-files/banglaos-1.0-amd64.iso
+            release-files/banglaos-1.0-amd64.iso.sha256
